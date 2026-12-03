@@ -1,20 +1,27 @@
-"""Par: a daily finance-news reading habit for college students."""
+"""Primer: finance news that preps college students for recruiting."""
+import secrets
+
 import streamlit as st
 import streamlit.components.v1 as components
 
-st.set_page_config(page_title="Par · Daily Finance Reader", page_icon="📰", layout="centered")
+st.set_page_config(page_title="Primer · Recruiting Prep from the News", page_icon="🐂", layout="centered")
 
-from par import db, progress, styles  # noqa: E402  (set_page_config must run first)
-from views import concepts, login, onboarding, reader, today  # noqa: E402
+from par import bull, db, markets, progress, styles  # noqa: E402  (set_page_config must run first)
+from views import concepts, onboarding, reader, today  # noqa: E402
 
 styles.inject_css()
 
 PAGES = {
-    "login": login.render,
     "onboarding": onboarding.render,
     "today": today.render,
     "reader": reader.render,
     "concepts": concepts.render,
+}
+
+BULL_TIPS = {
+    "reader": "Tap any highlight in the article and I'll explain it.",
+    "concepts": "Correct first-try answers level up each technical.",
+    "onboarding": "Pick your track and I'll line up the technicals that matter.",
 }
 
 
@@ -37,40 +44,51 @@ def scroll_to_top():
             components.html(script, height=0)
 
 
+def new_guest():
+    """No sign-in: every visitor gets a guest account, remembered in the URL so a refresh keeps progress."""
+    user = db.create_user(f"guest-{secrets.token_hex(8)}")
+    st.query_params["u"] = user["username"]
+    return user
+
+
+def current_user():
+    user = st.session_state.get("user")
+    username = user["username"] if user else st.query_params.get("u", "")
+    user = db.get_user(username) if username.startswith("guest-") else None
+    return user or new_guest()
+
+
 def nav():
-    """Top navigation shown on signed-in pages."""
-    cols = st.container(key="nav").columns([1, 1, 1, 1.15], gap="small")
+    cols = st.container(key="nav").columns(4, gap="small")
     current = st.session_state.page
-    items = [("today", "Today"), ("concepts", "Concepts"), ("onboarding", "Topics")]
+    items = [("today", "Today"), ("concepts", "Skills"), ("onboarding", "Track")]
     for col, (page, label) in zip(cols, items):
         if col.button(label, key=f"nav_{page}", type="primary" if current == page else "secondary",
                       width="stretch"):
             go(page)
-    if cols[3].button("Sign out", key="nav_signout", width="stretch"):
+    if cols[3].button("Restart", key="nav_reset", width="stretch",
+                      help="Fresh demo: new guest, pick a track again"):
         st.session_state.clear()
-        st.rerun()
+        st.session_state.user = new_guest()
+        go("onboarding")
 
 
 def main():
-    st.session_state.setdefault("page", "login")
-    st.session_state.setdefault("user", None)
+    st.session_state.setdefault("page", "today")
+    user = current_user()
+    st.session_state.user = user
+    if not user["track"] or not user["topics"]:
+        st.session_state.page = "onboarding"
 
-    user = st.session_state.user
-    if user is None:
-        st.session_state.page = "login"
-    else:
-        user = db.get_user(user["username"])  # refresh topics
-        if user is None:
-            st.session_state.clear()
-            st.rerun()
-        st.session_state.user = user
-        if not user["topics"]:
-            st.session_state.page = "onboarding"
-
-    if user is not None and st.session_state.page != "reader":
-        styles.masthead(progress.stats(user["id"]))
-        nav()
+    stats = progress.stats(user["id"])
+    if st.session_state.page != "reader":
+        styles.ticker(markets.get_quotes(), db.get_mastery(user["id"]))
+        styles.masthead(stats, user["track"])
+        if user["track"]:
+            nav()
     PAGES[st.session_state.page](go)
+    bull.render(progress.stats(user["id"]), user["track"],
+                BULL_TIPS.get(st.session_state.page, "Read a story, nail the questions, pitch it back."))
     scroll_to_top()
 
 

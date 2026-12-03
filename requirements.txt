@@ -2,3 +2,4 @@ streamlit>=1.50
 anthropic>=0.80
 requests>=2.31
 python-dotenv>=1.0
+yfinance>=0.2.50

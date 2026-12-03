@@ -1,37 +1,45 @@
-# Par: the daily finance reader for students
+# Primer: recruiting prep from the finance news
 
-Par is like Duolingo for finance news. Each day you read a real business story from the Guardian, split into three sections. After each section you answer a couple of questions with instant feedback. At the end you write the takeaway in your own words and get AI feedback. Every article teaches 2–3 recurring finance concepts (interest rates, earnings expectations, M&A and so on), and your mastery of each one builds over time. A daily streak keeps the habit going.
+Primer preps college students who are recruiting for finance (IB, S&T, PE/VC, ER, asset management, corporate finance). Each day you read a real business story from the Guardian with the key phrases highlighted. Tap a highlight to see what it means, answer interview-style questions between sections, learn the one technical concept the story shows best, then pitch the story back as if an interviewer asked "tell me about a deal you've been following" and get AI feedback.
 
 Built with Python, Streamlit, SQLite, the Guardian Open Platform API and the Anthropic API (Claude).
 
 ## Features
 
-- **Accounts.** Username and password, stored in SQLite as salted PBKDF2-SHA256 hashes.
-- **Onboarding.** Pick up to 3 topics: Markets, Fed & Rates, M&A & Deals, Tech & AI, Economy & Policy, Crypto.
-- **Today.** A lead story with a large image, today's top finance stories, and a tab for each of your topics. The streak and articles-read count sit in the masthead.
-- **Reader.** A one-sentence AI overview, then the **original article text**, unedited, in 3 sections. The next section unlocks after you answer that section's questions. There's a link to the full article on the Guardian.
-- **In your own words.** You write a 2–3 sentence takeaway and get short feedback from Claude on accuracy and anything you missed.
-- **Concepts.** Each concept's mastery (0–100, from Novice to Mastered) and the articles that taught it. Each correct first-try answer adds 10 to every concept the article covers.
-- **Always runs.** Without API keys, or if an API call fails, the app shows a clear notice and falls back to 3 bundled sample articles. These come with ready-made sections, quizzes and concepts.
+- **No sign-in.** Every visitor gets a guest account and goes straight to picking a track. The guest id sits in the URL (`?u=guest-…`), so a refresh keeps your progress. **Restart** in the nav starts a fresh guest, which is handy for demos.
+- **Track + topics.** Pick your recruiting track (it marks which concept groups are core for you) and up to 3 news topics.
+- **Today.** A lead story and a tab for each topic. Stories whose study layer is already prepared show their lesson up front.
+- **Reader.** The **original article text, never rewritten or summarized**, in 3 parts. AI highlights mark terms (yellow), concepts at work (pink) and context (blue). Tapping one opens a card explaining that phrase. Each part ends with 1–2 interview-style questions that unlock the next part.
+- **The Lesson.** One concept from the curriculum (e.g. debt vs equity financing), explained in general, then shown in this story, with trade-off cards and an interview question whose model answer stays hidden until you reveal it.
+- **Pitch it.** Your 30-second pitch of the story gets mock-interview feedback from Claude.
+- **Technicals.** About 22 interview concepts in 5 groups (Accounting, Valuation, Capital Raising, M&A & LBOs, Markets & Macro). Each correct first-try answer adds 10 mastery to the story's concepts. XP moves you up the ladder: Intern → Analyst → Associate → VP → MD.
+- **Ticker tape.** Delayed quotes from Yahoo Finance (via `yfinance`, cached 5 minutes): major indices, the 10-year yield, banks, buyout firms and big tech. If Yahoo can't be reached, it shows your concept mastery instead.
+- **The bull.** A mascot in the corner whose eyes follow the highlight you're reading (or your cursor). It reacts to right and wrong answers, and clicking it shows your stats.
+- **Always runs.** Without API keys, or if an API call fails, the app falls back to 4 bundled sample articles with complete highlights, lessons and quizzes.
 
-### How the article is split without rewriting it
+### How highlights stay faithful to the article
 
-Claude gets the article as numbered paragraphs and returns only the **paragraph numbers** where sections 2 and 3 begin. The app then slices the original paragraphs itself, so the body text you read never passes through the model's output. In the same structured-JSON call, Claude also writes the overview and the quiz, and tags concepts from a fixed list of 22, so concepts recur across articles. Results are cached in SQLite, so each article is processed once and shared by all users.
+Claude gets the article as numbered paragraphs. It returns section break positions, plus highlights as **exact quotes** with explanatory notes. The app keeps a highlight only if its quote appears word for word in the article, and records where it appears. It then wraps highlight spans around the untouched original text, so the body you read never passes through the model's output. The study layer is cached in SQLite, so each article is processed once and shared by all users.
+
+### How the bull works in Streamlit
+
+Streamlit doesn't run scripts placed in markdown. So a hidden same-origin iframe (`par/bull.py`) adds the bull to the parent page once, and on each rerun it sends updated stats and a reaction. Highlight cards are pure CSS (`:focus` on a `tabindex` span), so they don't depend on the bull.
 
 ## Project structure
 
 ```
-app.py                 entry point: page config, CSS, session-state router, nav
-par/config.py          constants, topics, concept vocabulary, secret lookup
+app.py                 entry point: page config, CSS, guest user, router, nav, bull
+par/config.py          constants, topics, tracks, concept curriculum, levels, secret lookup
 par/db.py              SQLite schema and queries
-par/auth.py            password hashing, sign up / sign in
 par/news.py            Guardian client, HTML → paragraphs, feed cache, fallbacks
-par/ai.py              Claude calls (analysis + takeaway feedback)
+par/ai.py              Claude calls (study layer + pitch feedback), highlight validation
 par/processing.py      cache → sample → Claude → plain-reading fallback
-par/progress.py        streaks, answers, mastery
-par/styles.py          newspaper CSS and HTML helpers
-par/sample_data.py     3 bundled demo articles (fictional companies)
-views/                 login, onboarding, today, reader, concepts
+par/progress.py        streaks, XP and level, answers, mastery
+par/styles.py          comic trading-floor CSS and HTML helpers
+par/bull.py            the corner mascot
+par/markets.py         Yahoo Finance quotes for the ticker tape
+par/sample_data.py     4 bundled demo articles (fictional companies)
+views/                 onboarding, today, reader, concepts
 ```
 
 ## Run locally
@@ -51,14 +59,14 @@ cp .env.example .env        # then paste in your keys (optional)
 streamlit run app.py
 ```
 
-The app opens at http://localhost:8501. Click **Create account** to get started.
+The app opens at http://localhost:8501 and goes straight to picking your track.
 
 ### API keys (both optional)
 
 | Key | Where to get it | Without it |
 |---|---|---|
 | `GUARDIAN_API_KEY` | Free developer key at https://open-platform.theguardian.com/access/ | Sample articles only |
-| `ANTHROPIC_API_KEY` | https://console.anthropic.com/ | Guardian articles are readable but have no overview, quiz, concepts or feedback. Sample articles still work fully. |
+| `ANTHROPIC_API_KEY` | https://console.anthropic.com/ | Guardian articles are readable but have no highlights, lesson, quiz or feedback. Sample articles still work fully. |
 
 You can provide keys in `.env` or in `.streamlit/secrets.toml` (see `.streamlit/secrets.toml.example`). If a key is in both, `st.secrets` wins.
 
@@ -76,7 +84,7 @@ You can provide keys in `.env` or in `.streamlit/secrets.toml` (see `.streamlit/
      ```
 5. Click **Deploy**. Later changes to the secrets take effect within a minute, without redeploying.
 
-> **Note on storage:** Community Cloud's filesystem is temporary. The SQLite database (`par.db`) resets whenever the app restarts or sleeps, which wipes accounts, progress and the article cache. That's fine for a class demo. To keep data, point `db.py` at a hosted database. You can also set `PAR_DB_PATH` to change where the SQLite file is stored.
+> **Note on storage:** Community Cloud's filesystem is temporary. The SQLite database (`par.db`) resets whenever the app restarts or sleeps, which wipes guest progress and the article cache. That's fine for a class demo. To keep data, point `db.py` at a hosted database. You can also set `PAR_DB_PATH` to change where the SQLite file is stored.
 
 ## Notes
 

@@ -1,4 +1,4 @@
-"""SQLite storage: users, cached articles/AI output, and reading progress."""
+"""SQLite storage: guest users, cached articles/AI study layers, and reading progress."""
 import json
 import sqlite3
 import threading
@@ -12,8 +12,9 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     username    TEXT UNIQUE NOT NULL,
-    pw_hash     TEXT NOT NULL,
+    pw_hash     TEXT NOT NULL DEFAULT '',
     topics      TEXT NOT NULL DEFAULT '[]',
+    track       TEXT,
     created_at  TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS articles (
@@ -31,12 +32,9 @@ CREATE TABLE IF NOT EXISTS feeds (
     article_ids TEXT NOT NULL,
     fetched_at  TEXT NOT NULL
 );
-CREATE TABLE IF NOT EXISTS article_ai (
+CREATE TABLE IF NOT EXISTS article_study (
     article_id  TEXT PRIMARY KEY,
-    overview    TEXT NOT NULL,
-    breaks      TEXT NOT NULL,
-    questions   TEXT NOT NULL,
-    concepts    TEXT NOT NULL,
+    study       TEXT NOT NULL,
     created_at  TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS reads (
@@ -78,6 +76,9 @@ def _connection():
     conn = sqlite3.connect(DB_PATH, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.executescript(SCHEMA)
+    columns = {r["name"] for r in conn.execute("PRAGMA table_info(users)")}
+    if "track" not in columns:  # databases created before tracks existed
+        conn.execute("ALTER TABLE users ADD COLUMN track TEXT")
     conn.commit()
     return conn
 
@@ -102,11 +103,8 @@ def execute(sql, params=()):
 
 # ---------- users ----------
 
-def create_user(username, pw_hash):
-    execute(
-        "INSERT INTO users (username, pw_hash, created_at) VALUES (?, ?, ?)",
-        (username, pw_hash, now_iso()),
-    )
+def create_user(username):
+    execute("INSERT INTO users (username, pw_hash, created_at) VALUES (?, '', ?)", (username, now_iso()))
     return get_user(username)
 
 
@@ -117,8 +115,8 @@ def get_user(username):
     return user
 
 
-def set_topics(user_id, topics):
-    execute("UPDATE users SET topics = ? WHERE id = ?", (json.dumps(topics), user_id))
+def set_profile(user_id, track, topics):
+    execute("UPDATE users SET track = ?, topics = ? WHERE id = ?", (track, json.dumps(topics), user_id))
 
 
 # ---------- article cache ----------
@@ -154,28 +152,22 @@ def get_feed(key):
     return row
 
 
-def save_article_ai(article_id, ai):
+def save_study(article_id, study):
     execute(
-        """INSERT OR REPLACE INTO article_ai
-           (article_id, overview, breaks, questions, concepts, created_at)
-           VALUES (?, ?, ?, ?, ?, ?)""",
-        (article_id, ai["overview"], json.dumps(ai["breaks"]),
-         json.dumps(ai["questions"]), json.dumps(ai["concepts"]), now_iso()),
+        "INSERT OR REPLACE INTO article_study (article_id, study, created_at) VALUES (?, ?, ?)",
+        (article_id, json.dumps(study), now_iso()),
     )
 
 
-def get_article_ai(article_id):
-    row = query_one("SELECT * FROM article_ai WHERE article_id = ?", (article_id,))
-    if row:
-        for field in ("breaks", "questions", "concepts"):
-            row[field] = json.loads(row[field])
-    return row
+def get_study(article_id):
+    row = query_one("SELECT study FROM article_study WHERE article_id = ?", (article_id,))
+    return json.loads(row["study"]) if row else None
 
 
 def all_article_concepts():
     """{article_id: [concepts]} for every processed article."""
-    rows = query("SELECT article_id, concepts FROM article_ai")
-    return {r["article_id"]: json.loads(r["concepts"]) for r in rows}
+    rows = query("SELECT article_id, study FROM article_study")
+    return {r["article_id"]: json.loads(r["study"]).get("concepts", []) for r in rows}
 
 
 # ---------- progress ----------
@@ -197,6 +189,11 @@ def record_answer(user_id, article_id, q_idx, chosen, correct):
         (user_id, article_id, q_idx, chosen, int(correct), now_iso()),
     )
     return cur.rowcount == 1
+
+
+def count_correct_first_try(user_id):
+    row = query_one("SELECT COUNT(*) AS n FROM answers WHERE user_id = ? AND correct = 1", (user_id,))
+    return row["n"]
 
 
 def add_mastery(user_id, concept, points):

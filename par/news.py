@@ -129,6 +129,10 @@ def get_feed(topic=None):
     return articles, None
 
 
+def get_sample(article_id):
+    return SAMPLES_BY_ID.get(article_id)
+
+
 def get_article(article_id):
     if article_id in SAMPLES_BY_ID:
         return SAMPLES_BY_ID[article_id]

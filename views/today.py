@@ -19,31 +19,42 @@ def _published(article):
     return f"{d:%b} {d.day}"
 
 
+def _lesson_sticker(article):
+    """Name the lesson up front when the study layer is already prepared (samples, cached stories)."""
+    sample = news.get_sample(article["id"])
+    study = sample["study"] if sample else db.get_study(article["id"])
+    lesson = (study or {}).get("lesson")
+    if not lesson or not lesson.get("concept"):
+        return ""
+    return f'<span class="sticker pink">Lesson: {escape(lesson["concept"])}</span>'
+
+
 def _lead(article, read_ids, go):
-    badge = ' · <span class="read-badge">Read ✓</span>' if article["id"] in read_ids else ""
+    stickers = '<span class="sticker">Lead story</span>' + _lesson_sticker(article)
+    if article["id"] in read_ids:
+        stickers += '<span class="sticker green">Read ✓</span>'
     styles.html(
-        f'<div class="lead">{styles.image_tag(article.get("thumbnail"), "Lead story")}'
-        f'<div class="kicker">Lead story · {styles.kicker_for(article)}{badge}</div>'
-        f'<h1>{escape(article["title"])}</h1>'
-        f'<div class="trail">{escape(article.get("trail") or "")}</div></div>'
+        f'<div class="panel lead pop">{styles.image_tag(article.get("thumbnail"), "Lead story")}'
+        f'<div class="body">{stickers}<h1>{escape(article["title"])}</h1>'
+        f'<p class="trail">{styles.text(article.get("trail"))}</p></div></div>'
     )
-    if st.button("Read the lead story →", key=f"lead_{article['id']}", type="primary", width="stretch"):
+    if st.button("Read + learn →", key=f"lead_{article['id']}", type="primary", width="stretch"):
         go("reader", article_id=article["id"])
 
 
 def _story(article, read_ids, key_prefix, go):
     meta = [m for m in (styles.kicker_for(article), _published(article)) if m]
+    stickers = f'<span class="sticker white flat">{escape(" · ".join(meta))}</span>' + _lesson_sticker(article)
     if article["id"] in read_ids:
-        meta.append("Read ✓")
+        stickers += '<span class="sticker green flat">Read ✓</span>'
     styles.html(
-        f'<div class="story">{styles.image_tag(article.get("thumbnail"), "Finance")}'
-        f'<div><div class="kicker">{" · ".join(meta)}</div>'
-        f'<h3>{escape(article["title"])}</h3>'
-        f'<p class="trail">{escape(article.get("trail") or "")}</p></div></div>'
+        f'<div class="panel story">{styles.image_tag(article.get("thumbnail"), "Finance")}'
+        f'<div>{stickers}<h3>{escape(article["title"])}</h3>'
+        f'<p class="trail">{styles.text(article.get("trail"))}</p></div></div>'
     )
     if st.button("Read the story →", key=f"{key_prefix}_{article['id']}", type="tertiary"):
         go("reader", article_id=article["id"])
-    styles.html("<hr>")
+    styles.html('<div style="height:.5rem"></div>')
 
 
 def render(go):
@@ -59,7 +70,8 @@ def render(go):
 
     _lead(articles[0], read_ids, go)
 
-    tabs = st.tabs(["Top Stories", *user["topics"]])
+    styles.html('<div class="section-label">On the tape</div>')
+    tabs = st.tabs(["Top stories", *user["topics"]])
     with tabs[0]:
         for a in articles[1:TOP_STORIES + 1]:
             _story(a, read_ids, "top", go)

@@ -1,8 +1,8 @@
-"""Streaks, read counts and concept mastery."""
+"""Streaks, XP and career level, and concept mastery."""
 from datetime import date, timedelta
 
 from par import db
-from par.config import MASTERY_PER_CORRECT
+from par.config import MASTERY_PER_CORRECT, XP_PER_ARTICLE, XP_PER_CORRECT, career_level
 
 
 def today():
@@ -10,7 +10,7 @@ def today():
 
 
 def stats(user_id):
-    """Returns dict(streak, articles_read, read_today)."""
+    """Returns dict(streak, articles_read, read_today, xp, level, next_xp)."""
     reads = db.get_reads(user_id)
     days = {date.fromisoformat(r["read_date"]) for r in reads}
     current = date.today()
@@ -21,7 +21,10 @@ def stats(user_id):
     while current in days:
         streak += 1
         current -= timedelta(days=1)
-    return {"streak": streak, "articles_read": len(reads), "read_today": read_today}
+    xp = XP_PER_CORRECT * db.count_correct_first_try(user_id) + XP_PER_ARTICLE * len(reads)
+    level, next_xp = career_level(xp)
+    return {"streak": streak, "articles_read": len(reads), "read_today": read_today,
+            "xp": xp, "level": level, "next_xp": next_xp}
 
 
 def answer_question(user_id, article_id, q_idx, chosen, correct, concepts):
@@ -37,13 +40,11 @@ def finish_article(user_id, article_id, takeaway=None, feedback=None):
 
 
 def concept_report(user_id):
-    """[(concept, score, [articles])] for concepts the user has met, best first."""
+    """{concept: (score, [articles])} for concepts the user has met."""
     mastery = db.get_mastery(user_id)
     article_concepts = db.all_article_concepts()
     taught = {}
     for r in db.get_reads(user_id):
         for c in article_concepts.get(r["article_id"], []):
             taught.setdefault(c, []).append(r)
-    met = set(mastery) | set(taught)
-    report = [(c, mastery.get(c, 0), taught.get(c, [])) for c in met]
-    return sorted(report, key=lambda x: (-x[1], x[0]))
+    return {c: (mastery.get(c, 0), taught.get(c, [])) for c in set(mastery) | set(taught)}
